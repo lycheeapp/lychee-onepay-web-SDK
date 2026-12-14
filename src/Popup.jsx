@@ -2,20 +2,16 @@ import React, { useState } from 'react';
 import './Popup.css';
 import { FaTimes, FaCheck, FaTimesCircle } from 'react-icons/fa';
 import shieldCheckIcon from './assets/images/shield-checkmark.png';  // Adjust the path as needed
-import sha256 from 'crypto-js/sha256';
-import Base64 from 'crypto-js/enc-base64';
 
-function Popup({ togglePopup, price, logoImage, apiKey, secretKey, name, urlHost }) {
+function Popup({ togglePopup, price, logoImage, name, onSubmit }) {
     const [code, setCode] = useState('');
     const [isValidCode, setIsValidCode] = useState(null); // Initially null, set true or false based on the response
     const [errorMessage, setErrorMessage] = useState(''); // Initially null, set true or false based on the response
+    const [isPaying, setIsPaying] = useState(false);
+    // True when we do not know whether the money moved, which is not the same as a refusal.
+    const [isUnconfirmed, setIsUnconfirmed] = useState(false);
     const handleInputChange = (e) => {
         setCode(e.target.value);
-    };
-
-    const handlePayment = () => {
-        // Simulate an API call to validate the payment
-        submitPayment();
     };
 
     const handleIsValidCode = () => {
@@ -73,51 +69,25 @@ function Popup({ togglePopup, price, logoImage, apiKey, secretKey, name, urlHost
     };
 
 
-    function createSignature(payload, secretKey) {
-        try {
-            const hmac = sha256(secretKey + payload); // Concatenate secretKey and payload
-            const hmacBase64 = Base64.stringify(hmac); // Convert the HMAC to Base64
-            return hmacBase64;
-        } catch (e) {
-            setIsValidCode(false);
-        }
-    }
-
-    function submitPayment() {
-        // Implement the API call to your server here
-        var amount = price;
-        var deviceUDID = 'adedxd1234312wdxc';
-        var signature = createSignature(`amount:${amount}.00$$$code:${code}$$$deviceUDID:${deviceUDID}`, secretKey);
-        fetch(urlHost+'/rest/lychee-v2/public/one-pay/pay', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-API-Key': apiKey,
-                'X-Signature': signature,
-            },
-            body: JSON.stringify({
-                amount,
-                code,
-                deviceUDID,
-            }),
-        })
-            .then(response => {
-                if (!response.ok) { // Check if response status is not in the range 200-299
-                    return response.json().then(errorData => {
-                        // Throw an error with the response data to be caught in the catch block
-                        return Promise.reject(errorData);
-                    });
-                }
-                return response.json(); // Process the successful response
-            })
-            .then(data => {
-                setIsValidCode(true);
+    // The SDK never pays by itself: it hands the code to the page, whose server signs the request
+    // and calls Lychee. Only an explicit { paid: true } is shown as a success.
+    function handlePayment() {
+        setIsPaying(true);
+        setIsUnconfirmed(false);
+        Promise.resolve()
+            .then(() => onSubmit(code.trim()))
+            .then(result => {
+                const paid = Boolean(result) && result.paid === true;
+                setErrorMessage(paid ? '' : (result && result.message) || 'The payment could not be completed.');
+                setIsValidCode(paid);
             })
             .catch(error => {
-                setIsValidCode(false);
-                setErrorMessage(error.message);
                 console.error('Error:', error);
-            });
+                setIsUnconfirmed(true);
+                setErrorMessage('We could not confirm the payment. Check with the store before trying again.');
+                setIsValidCode(false);
+            })
+            .then(() => setIsPaying(false));
     }
 
 
@@ -163,10 +133,10 @@ function Popup({ togglePopup, price, logoImage, apiKey, secretKey, name, urlHost
                             <div className="row">
                                 <button
                                     className="pay-now-btn"
-                                    disabled={!code}
+                                    disabled={!code.trim() || isPaying}
                                     onClick={handlePayment}
                                 >
-                                    Pay Now
+                                    {isPaying ? 'Paying...' : 'Pay Now'}
                                 </button>
                             </div>
 
@@ -195,7 +165,7 @@ function Popup({ togglePopup, price, logoImage, apiKey, secretKey, name, urlHost
                 ) : (
                     <div style={failureStyle}>
                         <FaTimesCircle style={{ fontSize: '50px', color: 'white', backgroundColor: 'red', borderRadius: '50%', padding: '10px' }} />
-                        <h2 style={{ fontWeight: 'bold', fontSize: '24px', color: 'black'  }}>Payment Failed!</h2>
+                        <h2 style={{ fontWeight: 'bold', fontSize: '24px', color: 'black'  }}>{isUnconfirmed ? 'Payment Not Confirmed' : 'Payment Failed!'}</h2>
                         <p style={{ color: 'black', marginLeft: '12%' }}>{errorMessage}</p>
                         <button style={{ ...buttonStyle, backgroundColor: '#6c757d', color: 'white' }} onClick={handleIsValidCode}>Close</button>
                     </div>

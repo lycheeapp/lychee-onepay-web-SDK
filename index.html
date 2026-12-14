@@ -13,7 +13,15 @@
 <script>
     // Render the component
     const container = document.getElementById('componentContainer');
-    Lychee_SDK.popupRender(container);
+    // A real page sends the code to its own server, which pays. This demo only pretends to.
+    Lychee_SDK.popupRender(container, {
+        price: 99.99,
+        name: 'Demo Store',
+        logoImage: '',
+        togglePopup: () => document.getElementById('sdk-popup').remove(),
+        onSubmit: (code) => Promise.resolve(
+            code === 'ABC123' ? { paid: true } : { paid: false, message: 'Try the demo code ABC123' }),
+    });
 </script>
 </body>
 </html>
